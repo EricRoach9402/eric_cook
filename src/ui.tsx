@@ -16,7 +16,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { minutesLabel, photoSource, Recipe, servingsLabel } from './data';
+import { minutesLabel, Photo as PhotoT, photoSource, Recipe, servingsLabel } from './data';
 import { colors, sans, serif, WIDE } from './theme';
 
 export type Role = 'guest' | 'chef';
@@ -219,7 +219,7 @@ export function RecipeSheet({ recipe, onClose, index, showLink = false }: { reci
                 <Text style={[serif(21), { marginTop: ingredients.length ? 26 : 0 }]}>{ingredients.length ? '02' : '01'}  開始料理</Text>
                 <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>按照你的節奏，一步一步來。</Text>
                 {steps.map((s, i) => (
-                  <StepCard key={s.id} n={i + 1} title={s.title} body={s.body} />
+                  <StepCard key={s.id} n={i + 1} title={s.title} body={s.body} photo={s.photo} />
                 ))}
               </>
             )}
@@ -254,13 +254,15 @@ export function StepNumber({ n }: { n: number }) {
   );
 }
 
-function StepCard({ n, title, body }: { n: number; title: string; body: string }) {
+function StepCard({ n, title, body, photo }: { n: number; title: string; body: string; photo?: PhotoT }) {
+  const src = photoSource(photo ?? null);
   return (
     <View style={styles.stepCard}>
       <StepNumber n={n} />
       <View style={{ flex: 1, marginLeft: 12 }}>
         {!!title && <Text style={[sans(14, colors.ink, 'bold'), { marginBottom: 8 }]}>{title}</Text>}
         {!!body && <Text style={[sans(title ? 12 : 13, title ? colors.muted : colors.ink), { lineHeight: 19, marginTop: title ? 0 : 3 }]}>{body}</Text>}
+        {src && <Image source={src} resizeMode="cover" style={styles.stepPhoto} accessibilityLabel={`第 ${n} 步照片`} />}
       </View>
     </View>
   );
@@ -278,5 +280,6 @@ const styles = StyleSheet.create({
   sheetWide: { alignSelf: 'center', width: 560, flexGrow: 0, flexShrink: 1, flexBasis: 'auto', maxHeight: '88%', borderRadius: 18, marginBottom: 'auto', marginTop: 'auto', overflow: 'hidden' },
   ingRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.rule },
   stepNum: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.sage, alignItems: 'center', justifyContent: 'center' },
+  stepPhoto: { width: '100%', maxWidth: 360, aspectRatio: 3 / 2, borderRadius: 8, marginTop: 10 },
   stepCard: { flexDirection: 'row', backgroundColor: colors.step, borderRadius: 10, padding: 14, marginBottom: 12 },
 });

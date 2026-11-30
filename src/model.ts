@@ -25,7 +25,7 @@ export type AssetKey = 'pasta' | 'chicken' | 'salad' | 'tiramisu';
 export type Photo = { asset: AssetKey } | { remote: string } | { uri: string } | null;
 
 export type Ingredient = { id: string; name: string; amount: string };
-export type Step = { id: string; title: string; body: string };
+export type Step = { id: string; title: string; body: string; /** optional photo for this step */ photo?: Photo };
 
 export type Recipe = {
   id: string;
@@ -201,6 +201,13 @@ export const pad2 = (n: number) => String(n).padStart(2, '0');
 
 /** First line of the description, used when a recipe has no tagline yet. */
 export const firstLine = (s: string) => s.split('\n')[0] ?? '';
+
+/** Cloud photo keys used by a recipe (cover + steps). */
+export function remotePhotoKeys(r: Pick<Recipe, 'photo' | 'steps'> | null | undefined): string[] {
+  if (!r) return [];
+  const all = [r.photo, ...(r.steps ?? []).map((s) => s.photo)];
+  return all.flatMap((p) => (p && typeof p === 'object' && 'remote' in p ? [p.remote] : []));
+}
 
 /** Recipes grouped by menu section, sections in CATEGORIES order, empty ones dropped. */
 export function groupByCategory(recipes: Recipe[]): { category: Category; recipes: Recipe[] }[] {

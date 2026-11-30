@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { api, ApiError } from './api';
-import { CartLine, Order, Recipe, SEED_RECIPES } from './model';
+import { CartLine, Order, Photo, Recipe, SEED_RECIPES } from './model';
 
 /**
  * Recipes and orders live in the cloud (Netlify Blobs via /api); every device
@@ -154,12 +154,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
       saveRecipe: async (r) => {
         const p = needPin();
-        let photo = r.photo;
-        if (photo && 'uri' in photo) {
-          const { key } = await api.uploadPhoto(p, photo.uri);
-          photo = { remote: key };
-        }
-        const saved = await api.saveRecipe(p, { ...r, photo });
+        const upload = async (photo: Photo | undefined): Promise<Photo> => {
+          if (photo && 'uri' in photo) return { remote: (await api.uploadPhoto(p, photo.uri)).key };
+          return photo ?? null;
+        };
+        const photo = await upload(r.photo);
+        const steps = await Promise.all(r.steps.map(async (s) => ({ ...s, photo: await upload(s.photo) })));
+        const saved = await api.saveRecipe(p, { ...r, photo, steps });
         setRecipes((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]));
       },
       deleteRecipe: async (id) => {

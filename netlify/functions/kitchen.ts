@@ -12,7 +12,7 @@
  *   POST   /api/photos           chef:   raw image bytes → { key }
  *   GET    /api/photos/:key      image bytes
  */
-import { CATEGORIES, normalizeCategory, OLD_SEED_IDS, Order, Recipe, SEED_RECIPES, SEED_VERSION } from '../../src/model';
+import { CATEGORIES, normalizeCategory, remotePhotoKeys, OLD_SEED_IDS, Order, Recipe, SEED_RECIPES, SEED_VERSION } from '../../src/model';
 
 export interface KV {
   getJSON<T>(key: string): Promise<T | null>;
@@ -117,13 +117,14 @@ const num = (v: unknown, lo: number, hi: number, d: number) => {
 };
 
 /** Accept only the fields we know, with sane bounds. */
+function cleanPhoto(photo: any): Recipe['photo'] {
+  if (!photo || typeof photo !== 'object') return null;
+  if (['pasta', 'chicken', 'salad', 'tiramisu'].includes(photo.asset)) return { asset: photo.asset };
+  if (typeof photo.remote === 'string' && /^[\w-]{1,80}$/.test(photo.remote)) return { remote: photo.remote };
+  return null;
+}
+
 function cleanRecipe(id: string, body: any, existing: Stored | null): Recipe & { order: number } {
-  const photo = body?.photo;
-  let cleanPhoto: Recipe['photo'] = null;
-  if (photo && typeof photo === 'object') {
-    if (['pasta', 'chicken', 'salad', 'tiramisu'].includes(photo.asset)) cleanPhoto = { asset: photo.asset };
-    else if (typeof photo.remote === 'string' && /^[\w-]{1,80}$/.test(photo.remote)) cleanPhoto = { remote: photo.remote };
-  }
   return {
     id,
     name: str(body?.name, 60).trim() || '未命名料理',
@@ -135,7 +136,7 @@ function cleanRecipe(id: string, body: any, existing: Stored | null): Recipe & {
     minutes: num(body?.minutes, 0, 1440, 0),
     servings: num(body?.servings, 0, 50, 0),
     difficulty: ['簡單', '普通', '費工'].includes(body?.difficulty) ? body.difficulty : '簡單',
-    photo: cleanPhoto,
+    photo: cleanPhoto(body?.photo),
     link: /^https?:\/\/\S+$/.test(str(body?.link, 500).trim()) ? str(body?.link, 500).trim() : '',
     ingredients: (Array.isArray(body?.ingredients) ? body.ingredients : []).slice(0, 60).map((x: any, i: number) => ({
       id: str(x?.id, 80) || `i${i}`,
@@ -146,6 +147,7 @@ function cleanRecipe(id: string, body: any, existing: Stored | null): Recipe & {
       id: str(x?.id, 80) || `s${i}`,
       title: str(x?.title, 80),
       body: str(x?.body, 1000),
+      photo: cleanPhoto(x?.photo),
     })),
     updatedAt: Date.now(),
     order: existing?.order ?? Date.now(),
@@ -216,13 +218,16 @@ export async function handle(req: Request, kv: KV): Promise<Response> {
       if (!/^[\w-]{1,80}$/.test(id)) return error(400, 'bad id');
       const recipe = cleanRecipe(id, await req.json().catch(() => ({})), existing);
       await kv.setJSON(`recipe/${id}`, recipe);
+      // Photos that were replaced or removed are no longer needed.
+      const keep = new Set(remotePhotoKeys(recipe));
+      await Promise.all(remotePhotoKeys(existing).filter((k) => !keep.has(k)).map((k) => kv.delete(`photo/${k}`)));
       const { order, ...rest } = recipe;
       return json(rest);
     }
     if (res === 'recipes' && id && m === 'DELETE') {
       const existing = await kv.getJSON<Recipe>(`recipe/${id}`);
       await kv.delete(`recipe/${id}`);
-      if (existing?.photo && 'remote' in existing.photo) await kv.delete(`photo/${existing.photo.remote}`);
+      await Promise.all(remotePhotoKeys(existing).map((k) => kv.delete(`photo/${k}`)));
       return json({ ok: true });
     }
     if (res === 'orders' && id && m === 'PATCH') {

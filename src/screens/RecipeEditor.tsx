@@ -1,8 +1,8 @@
 import * as ImagePicker from 'expo-image-picker';
 import { File, Paths } from 'expo-file-system';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextStyle, View, ViewStyle } from 'react-native';
-import { CATEGORIES, newIngredient, newStep, Recipe, uid } from '../data';
+import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TextStyle, View, ViewStyle } from 'react-native';
+import { CATEGORIES, newIngredient, newStep, Photo as PhotoT, photoSource, Recipe, uid } from '../data';
 import { useStore } from '../store';
 import { colors, sans, serif } from '../theme';
 import { Footer, Photo, PillButton, Rule, StepNumber, useLayout } from '../ui';
@@ -30,10 +30,19 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
 
   const set = <K extends keyof Recipe>(k: K, v: Recipe[K]) => setR((x) => ({ ...x, [k]: v }));
 
-  const pickPhoto = async () => {
+  const choose = async (): Promise<PhotoT | null> => {
     const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [3, 2], quality: 0.6 });
-    if (res.canceled || !res.assets?.[0]) return;
-    set('photo', { uri: await persistImage(res.assets[0].uri) });
+    if (res.canceled || !res.assets?.[0]) return null;
+    return { uri: await persistImage(res.assets[0].uri) };
+  };
+  const pickPhoto = async () => {
+    const p = await choose();
+    if (p) set('photo', p);
+  };
+  const setStepPhoto = (i: number, photo: PhotoT) => setR((x) => ({ ...x, steps: x.steps.map((s, j) => (j === i ? { ...s, photo } : s)) }));
+  const pickStepPhoto = async (i: number) => {
+    const p = await choose();
+    if (p) setStepPhoto(i, p);
   };
 
   const [saving, setSaving] = useState(false);
@@ -197,6 +206,12 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
                 onChangeText={(t) => set('steps', r.steps.map((x, j) => (j === i ? { ...x, body: t } : x)))}
                 style={[sans(12, colors.muted), styles.bare, { marginTop: 6, lineHeight: 18, minHeight: 36 }]}
               />
+              <StepPhotoSlot
+                photo={s.photo ?? null}
+                n={i + 1}
+                onPick={() => pickStepPhoto(i)}
+                onRemove={() => setStepPhoto(i, null)}
+              />
             </View>
             <RemoveButton label={`移除第 ${i + 1} 步`} onPress={() => set('steps', r.steps.filter((_, j) => j !== i))} />
           </View>
@@ -270,6 +285,31 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
   );
 }
 
+/** Reserved photo area under each step: dashed placeholder, or the photo with change/remove. */
+function StepPhotoSlot({ photo, n, onPick, onRemove }: { photo: PhotoT; n: number; onPick: () => void; onRemove: () => void }) {
+  const src = photoSource(photo);
+  if (!src) {
+    return (
+      <Pressable onPress={onPick} style={({ pressed }) => [styles.stepSlot, pressed && { backgroundColor: colors.sageLight }]} accessibilityRole="button" accessibilityLabel={`為第 ${n} 步加照片`}>
+        <Text style={sans(12, colors.muted, 'medium')}>＋ 步驟照片</Text>
+      </Pressable>
+    );
+  }
+  return (
+    <View style={{ marginTop: 10 }}>
+      <Image source={src} resizeMode="cover" style={styles.stepImg} accessibilityLabel={`第 ${n} 步照片`} />
+      <View style={{ flexDirection: 'row', gap: 18, marginTop: 8 }}>
+        <Pressable onPress={onPick} hitSlop={6} accessibilityRole="button">
+          <Text style={sans(12, colors.ink, 'bold')}>更換</Text>
+        </Pressable>
+        <Pressable onPress={onRemove} hitSlop={6} accessibilityRole="button">
+          <Text style={sans(12, colors.accent)}>移除照片</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function RemoveButton({ onPress, label }: { onPress: () => void; label: string }) {
   return (
     <Pressable onPress={onPress} hitSlop={8} accessibilityRole="button" accessibilityLabel={label} style={{ width: 16, alignItems: 'center' }}>
@@ -296,5 +336,7 @@ const styles = StyleSheet.create({
   personal: { backgroundColor: colors.beige, borderRadius: 12, marginTop: 28, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 26 },
   editor: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.rule, borderRadius: 16, padding: 27, paddingTop: 22 },
   colDivider: { width: 1, backgroundColor: colors.rule, marginHorizontal: 28, alignSelf: 'stretch' },
+  stepSlot: { marginTop: 10, height: 64, borderRadius: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.rule, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
+  stepImg: { width: '100%', maxWidth: 280, aspectRatio: 3 / 2, borderRadius: 8 },
   stepCard: { flexDirection: 'row', backgroundColor: colors.step, borderRadius: 10, padding: 14, paddingTop: 11 },
 });

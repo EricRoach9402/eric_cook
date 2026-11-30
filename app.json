@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "好好吃飯",
+    "slug": "haohao-chifan",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#f8f6ef",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#f8f6ef"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ericroach.haohaochifan",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "選一張照片當作食譜的封面。",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.ericroach.haohaochifan",
+      "adaptiveIcon": {
+        "backgroundColor": "#263d32",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-image-picker",
+        { "photosPermission": "選一張照片當作食譜的封面。" }
+      ]
+    ]
+  }
+}

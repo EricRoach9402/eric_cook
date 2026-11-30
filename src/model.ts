@@ -1,5 +1,23 @@
-export type Category = '主食' | '蔬食' | '湯品' | '甜點' | '小點';
-export const CATEGORIES: Category[] = ['主食', '蔬食', '湯品', '甜點', '小點'];
+/** Platform-free model, shared by the app and the Netlify function. */
+
+export type Category = '主食' | '蔬菜' | '肉類' | '海鮮' | '湯品' | '甜點';
+
+/** Menu sections, in display order (from the Notion "Menu" page). */
+export const CATEGORIES: Category[] = ['主食', '蔬菜', '肉類', '海鮮', '湯品', '甜點'];
+
+export const CATEGORY_EN: Record<Category, string> = {
+  主食: 'STAPLE FOOD',
+  蔬菜: 'VEGETABLE',
+  肉類: 'MEAT',
+  海鮮: 'FISH',
+  湯品: 'SOUP',
+  甜點: 'DESSERT',
+};
+
+/** Older category names → current ones. */
+const LEGACY: Record<string, Category> = { 蔬食: '蔬菜', 小點: '甜點' };
+export const normalizeCategory = (c: unknown): Category =>
+  CATEGORIES.includes(c as Category) ? (c as Category) : LEGACY[c as string] ?? '主食';
 
 export type AssetKey = 'pasta' | 'chicken' | 'salad' | 'tiramisu';
 /** asset: bundled photo · remote: uploaded to the cloud (photo key) · uri: local file not yet uploaded */
@@ -19,11 +37,14 @@ export type Recipe = {
   tableNote: string;
   description: string;
   category: Category;
+  /** 0 = not filled in yet */
   minutes: number;
+  /** 0 = not filled in yet */
   servings: number;
   difficulty: '簡單' | '普通' | '費工';
-  visible: boolean;
   photo: Photo;
+  /** Optional link to the full recipe (e.g. the Notion page). */
+  link: string;
   ingredients: Ingredient[];
   steps: Step[];
   updatedAt: number;
@@ -40,142 +61,75 @@ export type Order = {
 
 export const DEFAULT_TABLE_NOTE: Record<Category, string> = {
   主食: '先來一份暖暖的主食',
-  蔬食: '來點清爽的綠',
+  蔬菜: '來點清爽的綠',
+  肉類: '今晚的大主角',
+  海鮮: '鮮甜的海味',
   湯品: '先暖暖胃',
   甜點: '飯後留點甜',
-  小點: '邊聊邊吃的小點',
 };
+
+export const minutesLabel = (m: number) => (m > 0 ? `${m} 分鐘` : '');
+export const servingsLabel = (s: number) => (s > 0 ? `${s} 人份` : '');
 
 let counter = 0;
 export const uid = (p = 'id') => `${p}_${Date.now().toString(36)}_${(counter++).toString(36)}`;
 
-const ing = (name: string, amount: string): Ingredient => ({ id: uid('ing'), name, amount });
-const step = (title: string, body: string): Step => ({ id: uid('step'), title, body });
+const notion = (id: string) => `https://app.notion.com/p/${id}`;
 
-const today = new Date();
-today.setHours(16, 20, 0, 0);
-
-const RAW_SEED: Recipe[] = [
-  {
-    id: 'pasta',
-    name: '奶油野菇寬麵',
-    tagline: '一口就是家的味道',
-    highlights: '濃郁菇香・帕瑪森・手作寬麵',
-    tableNote: '先來一份暖暖的主食',
-    description: '濃郁奶香裡，藏著煎到金黃的野菇。\n想念舒服的晚餐時，就做這一道。',
-    category: '主食',
-    minutes: 25,
-    servings: 2,
-    difficulty: '簡單',
-    visible: true,
-    photo: { asset: 'pasta' },
-    ingredients: [
-      ing('寬麵', '180 g'),
-      ing('綜合野菇', '200 g'),
-      ing('鮮奶油', '100 ml'),
-      ing('蒜頭', '2 瓣'),
-      ing('帕瑪森起司', '20 g'),
-      ing('鹽、黑胡椒', '適量'),
-    ],
-    steps: [
-      step('先把菇香煎出來', '野菇切片、蒜頭切末。熱鍋加一點橄欖油，將野菇煎至金黃，再加入蒜末炒香。'),
-      step('讓醬汁與麵條相遇', '寬麵煮至八分熟。鍋中倒入鮮奶油與半杯煮麵水，加入寬麵，拌煮 2 分鐘收汁。'),
-      step('最後一點，是靈魂', '拌入帕瑪森起司，以鹽和黑胡椒調味。盛盤後撒上百里香，趁熱上桌。'),
-    ],
-    updatedAt: today.getTime(),
-  },
-  {
-    id: 'chicken',
-    name: '檸檬香草烤雞',
-    tagline: '週末餐桌的主角',
-    highlights: '外皮酥脆・迷迭香・烤小馬鈴薯',
-    tableNote: '今晚的大主角',
-    description: '檸檬和迷迭香一起進烤箱，\n出爐時整個家都是香的。',
-    category: '主食',
-    minutes: 45,
-    servings: 2,
-    difficulty: '普通',
-    visible: true,
-    photo: { asset: 'chicken' },
-    ingredients: [
-      ing('去骨雞腿', '2 隻'),
-      ing('小馬鈴薯', '300 g'),
-      ing('檸檬', '1 顆'),
-      ing('迷迭香', '2 支'),
-      ing('蒜頭', '4 瓣'),
-      ing('橄欖油、鹽', '適量'),
-    ],
-    steps: [
-      step('先讓雞腿入味', '雞腿以鹽、檸檬汁、蒜末和迷迭香抓勻，冷藏醃 20 分鐘。'),
-      step('馬鈴薯鋪底', '小馬鈴薯對切，拌橄欖油和鹽鋪在烤盤上，雞腿皮朝上放在最上面。'),
-      step('高溫烤到金黃', '220°C 烤 25 分鐘，最後 5 分鐘放上檸檬片，烤到外皮酥脆。'),
-    ],
-    updatedAt: today.getTime(),
-  },
-  {
-    id: 'salad',
-    name: '暖烤南瓜沙拉',
-    tagline: '把當季的顏色吃進去',
-    highlights: '當季南瓜・芝麻葉・核桃',
-    tableNote: '來點清爽的綠',
-    description: '烤到微焦的南瓜配上芝麻葉，\n甜甜的、暖暖的，很適合秋天。',
-    category: '蔬食',
-    minutes: 20,
-    servings: 2,
-    difficulty: '簡單',
-    visible: true,
-    photo: { asset: 'salad' },
-    ingredients: [
-      ing('南瓜', '300 g'),
-      ing('芝麻葉', '1 把'),
-      ing('核桃', '30 g'),
-      ing('小番茄', '6 顆'),
-      ing('費達起司', '40 g'),
-      ing('巴薩米克醋', '1 大匙'),
-    ],
-    steps: [
-      step('南瓜烤到微焦', '南瓜切塊拌橄欖油和鹽，200°C 烤 15 分鐘至邊緣微焦。'),
-      step('核桃炒香', '乾鍋小火將核桃炒到出香味，放涼後略為壓碎。'),
-      step('全部拌在一起', '芝麻葉、小番茄、南瓜和核桃拌勻，撒上費達起司，淋上巴薩米克醋。'),
-    ],
-    updatedAt: today.getTime(),
-  },
-  {
-    id: 'tiramisu',
-    name: '大人的提拉米蘇',
-    tagline: '給晚餐一個甜甜的句點',
-    highlights: '咖啡香・馬斯卡彭・一點點微醺',
-    tableNote: '飯後留點甜',
-    description: '濃縮咖啡泡過的手指餅乾，\n加一點蘭姆酒，是大人的甜。',
-    category: '甜點',
-    minutes: 30,
-    servings: 2,
-    difficulty: '普通',
-    visible: true,
-    photo: { asset: 'tiramisu' },
-    ingredients: [
-      ing('馬斯卡彭起司', '250 g'),
-      ing('手指餅乾', '12 根'),
-      ing('濃縮咖啡', '150 ml'),
-      ing('蛋黃', '2 顆'),
-      ing('細砂糖', '40 g'),
-      ing('蘭姆酒、可可粉', '適量'),
-    ],
-    steps: [
-      step('打一盆柔滑的餡', '蛋黃加糖隔水打發，拌入馬斯卡彭起司至滑順。'),
-      step('餅乾泡咖啡', '咖啡加一點蘭姆酒，手指餅乾快速沾一下，鋪在容器底部。'),
-      step('一層一層疊起來', '餡料與餅乾交錯疊兩層，冷藏 4 小時以上，享用前篩上可可粉。'),
-    ],
-    updatedAt: today.getTime(),
-  },
+/** The house menu, imported from the Notion "Menu" page. */
+const MENU: [Category, string, string][] = [
+  ['主食', '咖哩烏龍麵', 'ef3f429e6c9845718968f4ae341b3a48'],
+  ['主食', '蔥油鮮蝦湯麵', '2a179dc6a74b80e9b820dea4a9a33993'],
+  ['主食', '蛤蠣義大利麵', 'eda492bc43ec43fc94e3eab23f548967'],
+  ['蔬菜', '高麗菜炒豆皮', '6f43ac35309d4cde8f013ec405741557'],
+  ['蔬菜', '炒空心菜', '215cf71cd6894c759375713daaa273f7'],
+  ['蔬菜', '番茄炒蛋', 'ff2dd0a03a2b4e3f96b2e14b43cbb8b4'],
+  ['肉類', '沙嗲雞', 'b0819e319241481e939c053c84599d74'],
+  ['肉類', '青椒鑲肉', '1a24a480cce544928e3fcbcf9a485519'],
+  ['肉類', '韓式炸雞', '81a5a09fd0ed4c02ba2294fd8304fbab'],
+  ['肉類', '蔥爆牛（豬）', 'e2aade550ad3407fbb05f5824d19c708'],
+  ['肉類', '三杯雞', 'fbbc06162b0944e4a1ac6aaa904593be'],
+  ['肉類', '蒜泥白肉', '3613a309daab4a26bea1bcc4b4c11ff1'],
+  ['肉類', '馬鈴薯燉肉', 'd85dce5dda3b4d7cac141a34e4e077ca'],
+  ['海鮮', '醬油糖魚', '65a8195ed56b44c783aae51ed9ebc8dd'],
+  ['海鮮', '蒜泥胡椒蝦', 'fb65a4706a1c48bba0bd1f168c85f5ca'],
+  ['湯品', '蒜頭雞湯', 'e4092af924fb48b2b867b58c772149db'],
+  ['甜點', '法式軟可麗餅', '7b344430c9d2494e8f0e550d9c2c0a44'],
+  ['甜點', '起酥蛋塔', 'c24490fee6bf422bae2c46f2a9a187d4'],
+  ['甜點', '法式焦糖烤布蕾', 'a2ff0e572957452d843f1505436630ad'],
+  ['甜點', '檸檬塔', '5a15d0c3ae5349b6b965296294d610df'],
+  ['甜點', '流心巧克力', '3caa292febdf4a7ca1670c88935edb26'],
+  ['甜點', '巧克力布郎尼', 'd6bfbd3d73f84f5bba610ca61b9c61d0'],
+  ['甜點', '白色戀人', '1f84207b67364ca99f53f1547d32b4ed'],
+  ['甜點', '牛軋餅', '2fcb0257b46f440691a8679ef0b35ab6'],
+  ['甜點', '布朗尼', '47a98e41c12c4c4591947216120192c1'],
 ];
 
-/** Seed with stable ids so the server and app agree. */
-export const SEED_RECIPES: Recipe[] = RAW_SEED.map((r) => ({
-  ...r,
-  ingredients: r.ingredients.map((x, i) => ({ ...x, id: `${r.id}-i${i}` })),
-  steps: r.steps.map((x, i) => ({ ...x, id: `${r.id}-s${i}` })),
+/** Bump when the seed menu changes; the server replaces old seed dishes once. */
+export const SEED_VERSION = 2;
+/** Seed ids from version 1 (the Figma sample dishes). */
+export const OLD_SEED_IDS = ['pasta', 'chicken', 'salad', 'tiramisu'];
+
+export const SEED_RECIPES: Recipe[] = MENU.map(([category, name, page], i) => ({
+  id: `m${String(i + 1).padStart(2, '0')}`,
+  name,
+  tagline: '',
+  highlights: '',
+  tableNote: '',
+  description: '',
+  category,
+  minutes: 0,
+  servings: 0,
+  difficulty: '簡單',
+  photo: null,
+  link: notion(page),
+  ingredients: [],
+  steps: [],
+  updatedAt: 0,
 }));
+
+const ing = (name: string, amount: string): Ingredient => ({ id: uid('ing'), name, amount });
+const step = (title: string, body: string): Step => ({ id: uid('step'), title, body });
 
 export function blankRecipe(): Recipe {
   return {
@@ -186,11 +140,11 @@ export function blankRecipe(): Recipe {
     tableNote: '',
     description: '',
     category: '主食',
-    minutes: 30,
+    minutes: 0,
     servings: 2,
     difficulty: '簡單',
-    visible: false,
     photo: null,
+    link: '',
     ingredients: [ing('', '')],
     steps: [step('', '')],
     updatedAt: Date.now(),
@@ -204,8 +158,7 @@ export function formatUpdated(ts: number): string {
   const d = new Date(ts);
   const now = new Date();
   const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) return `今天 ${hm}`;
+  if (d.toDateString() === now.toDateString()) return `今天 ${hm}`;
   const y = new Date(now);
   y.setDate(now.getDate() - 1);
   if (d.toDateString() === y.toDateString()) return `昨天 ${hm}`;
@@ -214,5 +167,10 @@ export function formatUpdated(ts: number): string {
 
 export const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** First line of the description, used when a chef-created recipe has no tagline yet. */
+/** First line of the description, used when a recipe has no tagline yet. */
 export const firstLine = (s: string) => s.split('\n')[0] ?? '';
+
+/** Recipes grouped by menu section, sections in CATEGORIES order, empty ones dropped. */
+export function groupByCategory(recipes: Recipe[]): { category: Category; recipes: Recipe[] }[] {
+  return CATEGORIES.map((category) => ({ category, recipes: recipes.filter((r) => r.category === category) })).filter((g) => g.recipes.length > 0);
+}

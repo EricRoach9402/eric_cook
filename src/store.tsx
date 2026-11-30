@@ -8,7 +8,7 @@ import { CartLine, Order, Recipe, SEED_RECIPES } from './model';
  * Recipes and orders live in the cloud (Netlify Blobs via /api); every device
  * polls for changes. The cart and the chef password stay on this device.
  */
-const CACHE_KEY = 'haohao-chifan:cache:v2';
+const CACHE_KEY = 'haohao-chifan:cache:v3';
 const PIN_KEY = 'haohao-chifan:chef-pin';
 const POLL_MS = 6000;
 
@@ -61,8 +61,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setRecipes(s.recipes);
       setOrders(s.orders);
       setSync('ok');
-      const visible = new Set(s.recipes.filter((r) => r.visible).map((r) => r.id));
-      setCart((c) => c.filter((l) => visible.has(l.recipeId)));
+      const ids = new Set(s.recipes.map((r) => r.id));
+      setCart((c) => c.filter((l) => ids.has(l.recipeId)));
     } catch {
       setSync('offline');
     }
@@ -161,7 +161,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         const saved = await api.saveRecipe(p, { ...r, photo });
         setRecipes((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]));
-        if (!saved.visible) setCart((c) => c.filter((l) => l.recipeId !== saved.id));
       },
       deleteRecipe: async (id) => {
         await api.deleteRecipe(needPin(), id);

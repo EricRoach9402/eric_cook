@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { firstLine, formatUpdated, Order, pad2, Recipe } from '../data';
+import { firstLine, formatUpdated, minutesLabel, Order, pad2, Recipe } from '../data';
 import { useStore } from '../store';
 import { colors, sans, serif } from '../theme';
 import { Chip, confirm, notify, Footer, Photo, PillButton, RecipeSheet, Rule, Stats, useLayout } from '../ui';
@@ -16,7 +16,7 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
 
   const selected = recipes.find((r) => r.id === selectedId) ?? recipes[0] ?? null;
   const selectedIndex = selected ? recipes.indexOf(selected) : 0;
-  const visibleCount = recipes.filter((r) => r.visible).length;
+  const categoryCount = new Set(recipes.map((r) => r.category)).size;
   const pending = orders.filter((o) => !o.done).length;
 
   const remove = async (r: Recipe) => {
@@ -76,15 +76,15 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
               <View style={wide ? { flex: 1, marginRight: 48 } : undefined}>
                 <Text style={serif(22)}>我的手作收藏</Text>
                 <Text style={[sans(12, colors.muted), { marginTop: 12, marginBottom: 24 }]}>
-                  {recipes.length} 道食譜  /  {visibleCount} 道上桌中
+                  {recipes.length} 道食譜  /  {categoryCount} 個分類
                 </Text>
 
                 <View style={styles.table}>
                   {!phone && (
                     <View style={styles.thead}>
                       <Text style={[sans(12, colors.muted), { flex: 1 }]}>料理</Text>
-                      <Text style={[sans(12, colors.muted), styles.colMeta]}>分類 / 時間</Text>
-                      <Text style={[sans(12, colors.muted), styles.colStatus]}>狀態</Text>
+                      <Text style={[sans(12, colors.muted), styles.colMeta]}>料理時間</Text>
+                      <Text style={[sans(12, colors.muted), styles.colStatus]}>分類</Text>
                       <Text style={[sans(12, colors.muted), styles.colActions]}>食譜操作</Text>
                     </View>
                   )}
@@ -95,9 +95,9 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
                     const isSel = wide && selected?.id === r.id;
                     const status = (
                       <Chip
-                        label={r.visible ? '上桌中' : '草稿'}
-                        bg={r.visible ? colors.sage : colors.tableHeader}
-                        color={r.visible ? colors.ink : colors.muted}
+                        label={r.category}
+                        bg={colors.sage}
+                        color={colors.ink}
                         size={11}
                         height={28}
                         style={{ paddingHorizontal: 15 }}
@@ -128,7 +128,7 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
                               </Text>
                             </Pressable>
                             <Text style={[sans(12, colors.muted), { marginTop: 8 }]} numberOfLines={1}>
-                              {phone ? `${r.category} · ${r.minutes} 分鐘` : r.tagline || firstLine(r.description)}
+                              {phone ? minutesLabel(r.minutes) || r.tagline || firstLine(r.description) : r.tagline || firstLine(r.description)}
                             </Text>
                             {phone && (
                               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
@@ -140,7 +140,7 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
                           {!phone && (
                             <>
                               <Text style={[sans(12, colors.muted), styles.colMeta]}>
-                                {r.category} · {r.minutes} 分鐘
+                                {minutesLabel(r.minutes) || '—'}
                               </Text>
                               <View style={styles.colStatus}>{status}</View>
                               {actions}
@@ -154,14 +154,14 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
 
                 <View style={styles.tip}>
                   <Text style={sans(15, colors.ink, 'bold')}>一點小提醒</Text>
-                  <Text style={[sans(13), { marginTop: 10, lineHeight: 19 }]}>「上桌中」的料理會出現在顧客菜單；草稿只留在你的小廚房裡。</Text>
+                  <Text style={[sans(13), { marginTop: 10, lineHeight: 19 }]}>這裡的每一道食譜，都會依分類出現在「來吃飯的」菜單上。</Text>
                 </View>
               </View>
 
               {wide && selected && (
                 <View style={styles.preview}>
                   <Text style={sans(12, colors.accent, 'bold')}>翻開這一道</Text>
-                  <Photo recipe={selected} tall style={styles.previewPhoto} />
+                  <Photo recipe={selected} tall initialSize={56} style={styles.previewPhoto} />
                   <Text style={[sans(10, colors.muted), { marginTop: 22 }]}>RECIPE NO. {pad2(selectedIndex + 1)}</Text>
                   <Text style={[serif(28), { marginTop: 10 }]} numberOfLines={1}>{selected.name || '未命名料理'}</Text>
                   <Text style={[sans(14, colors.muted), { marginTop: 10, lineHeight: 21, minHeight: 42 }]} numberOfLines={2}>
@@ -180,7 +180,7 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
         </View>
         <Footer />
       </ScrollView>
-      <RecipeSheet recipe={sheet} index={sheet ? recipes.indexOf(sheet) : undefined} onClose={() => setSheet(null)} />
+      <RecipeSheet showLink recipe={sheet} index={sheet ? recipes.indexOf(sheet) : undefined} onClose={() => setSheet(null)} />
     </View>
   );
 }

@@ -48,8 +48,9 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
       await saveRecipe({
       ...r,
       name: r.name.trim(),
-      minutes: Math.max(1, r.minutes || 1),
-      servings: Math.max(1, r.servings || 1),
+      minutes: Math.max(0, r.minutes || 0),
+      servings: Math.max(0, r.servings || 0),
+      link: r.link.trim(),
       ingredients: r.ingredients.filter((i) => i.name.trim() || i.amount.trim()),
       steps: r.steps.filter((s) => s.title.trim() || s.body.trim()),
       });
@@ -77,7 +78,7 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
   const profile = (
     <View style={wide ? { width: 390 } : undefined}>
       <View style={styles.cover}>
-        <Photo recipe={r} tall style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} />
+        <Photo recipe={r} tall initialSize={56} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} />
         <PillButton label={r.photo ? '更換照片' : '加一張照片'} bg={colors.bg} color={colors.ink} style={styles.coverBtn} onPress={pickPhoto} />
       </View>
 
@@ -114,15 +115,21 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
         </View>
       </View>
 
-      <Pressable style={styles.visibility} onPress={() => set('visible', !r.visible)} accessibilityRole="switch" accessibilityState={{ checked: r.visible }}>
-        <View style={{ flex: 1 }}>
-          <Text style={sans(16, colors.ink, 'bold')}>今日上桌</Text>
-          <Text style={[sans(12), { marginTop: 12 }]}>開啟後，顧客就能點這道菜。</Text>
-        </View>
-        <View style={[styles.switch, !r.visible && { backgroundColor: colors.rule }]}>
-          <View style={[styles.thumb, { left: r.visible ? 29 : 5 }]} />
-        </View>
-      </Pressable>
+      <View style={styles.visibility}>
+        <Text style={sans(16, colors.ink, 'bold')}>完整食譜連結</Text>
+        <Text style={[sans(12), { marginTop: 8 }]}>例如 Notion 頁面，在食譜裡會多一個「打開完整做法」。</Text>
+        <TextInput
+          value={r.link}
+          onChangeText={(t) => set('link', t)}
+          placeholder="https://"
+          placeholderTextColor={colors.muted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          style={[styles.input, styles.inputText, { marginTop: 12, backgroundColor: colors.white }]}
+          accessibilityLabel="完整食譜連結"
+        />
+      </View>
 
       <View style={styles.personal}>
         <Text style={serif(19)}>留一點自己的味道。</Text>
@@ -134,7 +141,7 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
   const ingredients = (
     <View style={wide ? { width: 315 } : undefined}>
       <Text style={serif(21)}>01  準備食材</Text>
-      <Text style={[sans(12, colors.muted), { marginTop: 14 }]}>以 {r.servings || 1} 人份為準</Text>
+      <Text style={[sans(12, colors.muted), { marginTop: 14 }]}>{r.servings > 0 ? `以 ${r.servings} 人份為準` : '份量照你的習慣'}</Text>
       <View style={{ flexDirection: 'row', marginTop: 20, marginBottom: 12 }}>
         <Text style={[sans(11, colors.muted), { flex: 1 }]}>食材</Text>
         <Text style={[sans(11, colors.muted), { width: 94 + 26 }]}>份量</Text>
@@ -285,9 +292,7 @@ const styles = StyleSheet.create({
   bare: { padding: 0, outlineStyle: 'none' } as unknown as TextStyle,
   dropdown: { marginTop: 6, borderWidth: 1, borderColor: colors.rule, borderRadius: 8, backgroundColor: colors.white, overflow: 'hidden' },
   option: { paddingHorizontal: 13, paddingVertical: 11 },
-  visibility: { backgroundColor: colors.sage, borderRadius: 12, marginTop: 27, paddingHorizontal: 18, paddingVertical: 14, flexDirection: 'row', alignItems: 'center' },
-  switch: { width: 58, height: 32, borderRadius: 16, backgroundColor: colors.ink },
-  thumb: { position: 'absolute', top: 4, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.white },
+  visibility: { backgroundColor: colors.sage, borderRadius: 12, marginTop: 27, paddingHorizontal: 18, paddingVertical: 16 },
   personal: { backgroundColor: colors.beige, borderRadius: 12, marginTop: 28, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 26 },
   editor: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.rule, borderRadius: 16, padding: 27, paddingTop: 22 },
   colDivider: { width: 1, backgroundColor: colors.rule, marginHorizontal: 28, alignSelf: 'stretch' },

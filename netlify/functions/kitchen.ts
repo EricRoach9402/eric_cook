@@ -2,7 +2,7 @@
  * The kitchen API. Pure request → response logic over two key/value stores,
  * so it can run on Netlify Blobs in production and an in-memory map in tests.
  *
- *   GET    /api/state            recipes (+ orders, drafts when chef)
+ *   GET    /api/state            recipes (+ orders when chef)
  *   GET    /api/auth             { pinSet, ok }
  *   POST   /api/auth/setup       { pin }  — first-time chef password
  *   PUT    /api/recipes/:id      chef
@@ -12,7 +12,7 @@
  *   POST   /api/photos           chef:   raw image bytes → { key }
  *   GET    /api/photos/:key      image bytes
  */
-import { CATEGORIES, Order, Recipe, SEED_RECIPES } from '../../src/model';
+import { CATEGORIES, normalizeCategory, OLD_SEED_IDS, Order, Recipe, SEED_RECIPES, SEED_VERSION } from '../../src/model';
 
 export interface KV {
   getJSON<T>(key: string): Promise<T | null>;
@@ -50,20 +50,41 @@ async function isChef(req: Request, kv: KV) {
   return (await sha256(stored.salt + pin)) === stored.hash;
 }
 
-async function loadRecipes(kv: KV): Promise<Recipe[]> {
-  if (!(await kv.getJSON('meta/seeded'))) {
-    const now = Date.now();
-    await Promise.all(SEED_RECIPES.map((r) => kv.setJSON(`recipe/${r.id}`, { ...r, updatedAt: now })));
-    await kv.setJSON('meta/seeded', true);
+type Stored = Recipe & { order?: number; visible?: boolean };
+
+async function migrateSeeds(kv: KV) {
+  const version = (await kv.getJSON<number>('meta/seedVersion')) ?? ((await kv.getJSON('meta/seeded')) ? 1 : 0);
+  if (version >= SEED_VERSION) return;
+  // v1 seeded the Figma sample dishes; the real menu replaces them.
+  if (version === 1) await Promise.all(OLD_SEED_IDS.map((id) => kv.delete(`recipe/${id}`)));
+  const now = Date.now();
+  for (const r of SEED_RECIPES) {
+    if (!(await kv.getJSON(`recipe/${r.id}`))) await kv.setJSON(`recipe/${r.id}`, { ...r, updatedAt: now });
   }
+  await kv.setJSON('meta/seedVersion', SEED_VERSION);
+}
+
+/** Fill in fields added after a recipe was stored. */
+function normalize(r: Stored): Stored {
+  const { visible, ...rest } = r;
+  return { ...rest, link: rest.link ?? '', category: normalizeCategory(rest.category) };
+}
+
+async function loadRecipes(kv: KV): Promise<Stored[]> {
+  await migrateSeeds(kv);
   const keys = await kv.keys('recipe/');
-  const recipes = (await Promise.all(keys.map((k) => kv.getJSON<Recipe & { order?: number }>(k)))).filter(Boolean) as (Recipe & { order?: number })[];
-  // Seeds first in their original order, then chef-created recipes by creation time.
+  const recipes = ((await Promise.all(keys.map((k) => kv.getJSON<Stored>(k)))).filter(Boolean) as Stored[]).map(normalize);
+  // Menu section order, then the house menu order, then chef-created recipes by creation time.
   const seedIdx = (id: string) => {
     const i = SEED_RECIPES.findIndex((s) => s.id === id);
     return i < 0 ? Infinity : i;
   };
-  return recipes.sort((a, b) => seedIdx(a.id) - seedIdx(b.id) || (a.order ?? 0) - (b.order ?? 0));
+  return recipes.sort(
+    (a, b) =>
+      CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) ||
+      seedIdx(a.id) - seedIdx(b.id) ||
+      (a.order ?? 0) - (b.order ?? 0),
+  );
 }
 
 async function loadOrders(kv: KV): Promise<Order[]> {
@@ -80,7 +101,7 @@ const num = (v: unknown, lo: number, hi: number, d: number) => {
 };
 
 /** Accept only the fields we know, with sane bounds. */
-function cleanRecipe(id: string, body: any, existing: (Recipe & { order?: number }) | null): Recipe & { order: number } {
+function cleanRecipe(id: string, body: any, existing: Stored | null): Recipe & { order: number } {
   const photo = body?.photo;
   let cleanPhoto: Recipe['photo'] = null;
   if (photo && typeof photo === 'object') {
@@ -94,12 +115,12 @@ function cleanRecipe(id: string, body: any, existing: (Recipe & { order?: number
     highlights: str(body?.highlights, 120),
     tableNote: str(body?.tableNote, 60),
     description: str(body?.description, 500),
-    category: CATEGORIES.includes(body?.category) ? body.category : '主食',
-    minutes: num(body?.minutes, 1, 1440, 30),
-    servings: num(body?.servings, 1, 50, 2),
+    category: normalizeCategory(body?.category),
+    minutes: num(body?.minutes, 0, 1440, 0),
+    servings: num(body?.servings, 0, 50, 0),
     difficulty: ['簡單', '普通', '費工'].includes(body?.difficulty) ? body.difficulty : '簡單',
-    visible: !!body?.visible,
     photo: cleanPhoto,
+    link: /^https?:\/\/\S+$/.test(str(body?.link, 500).trim()) ? str(body?.link, 500).trim() : '',
     ingredients: (Array.isArray(body?.ingredients) ? body.ingredients : []).slice(0, 60).map((x: any, i: number) => ({
       id: str(x?.id, 80) || `i${i}`,
       name: str(x?.name, 60),
@@ -143,7 +164,7 @@ export async function handle(req: Request, kv: KV): Promise<Response> {
       const recipes = await loadRecipes(kv);
       return json({
         chef,
-        recipes: (chef ? recipes : recipes.filter((r) => r.visible)).map(({ order, ...r }: any) => r),
+        recipes: recipes.map(({ order, ...r }) => r),
         orders: chef ? await loadOrders(kv) : [],
       });
     }
@@ -162,10 +183,10 @@ export async function handle(req: Request, kv: KV): Promise<Response> {
       const recipes = await loadRecipes(kv);
       const out: Order['lines'] = [];
       for (const l of lines) {
-        const r = recipes.find((x) => x.id === l?.recipeId && x.visible);
+        const r = recipes.find((x) => x.id === l?.recipeId);
         if (r) out.push({ recipeId: r.id, name: r.name, qty: num(l.qty, 1, 20, 1) });
       }
-      if (out.length === 0) return error(400, '菜單是空的，或料理已經下架了');
+      if (out.length === 0) return error(400, '菜單是空的，或料理已經不在菜單上了');
       const order: Order = { id: crypto.randomUUID(), createdAt: Date.now(), lines: out, done: false };
       await kv.setJSON(`order/${order.id}`, order);
       return json(order, 201);
@@ -175,7 +196,7 @@ export async function handle(req: Request, kv: KV): Promise<Response> {
     if (!(await isChef(req, kv))) return error(401, '需要掌廚密碼');
 
     if (res === 'recipes' && id && !sub && m === 'PUT') {
-      const existing = await kv.getJSON<Recipe & { order?: number }>(`recipe/${id}`);
+      const existing = await kv.getJSON<Stored>(`recipe/${id}`);
       if (!/^[\w-]{1,80}$/.test(id)) return error(400, 'bad id');
       const recipe = cleanRecipe(id, await req.json().catch(() => ({})), existing);
       await kv.setJSON(`recipe/${id}`, recipe);

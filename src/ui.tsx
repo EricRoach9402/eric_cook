@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Alert,
   Image,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -15,7 +16,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { photoSource, Recipe } from './data';
+import { minutesLabel, photoSource, Recipe, servingsLabel } from './data';
 import { colors, sans, serif, WIDE } from './theme';
 
 export type Role = 'guest' | 'chef';
@@ -133,12 +134,12 @@ export function Chip({ label, bg = colors.sage, color = colors.ink, size = 12, h
   );
 }
 
-export function Photo({ recipe, style, tall }: { recipe: Recipe; style: any; tall?: boolean }) {
+export function Photo({ recipe, style, tall, initialSize = 18 }: { recipe: Recipe; style: any; tall?: boolean; initialSize?: number }) {
   const src = photoSource(recipe.photo, tall);
   if (!src) {
     return (
       <View style={[style, { backgroundColor: colors.sage, alignItems: 'center', justifyContent: 'center' }]}>
-        <Text style={serif(18, colors.muted)}>{recipe.name.slice(0, 1) || '飯'}</Text>
+        <Text style={serif(initialSize, colors.muted)}>{recipe.name.slice(0, 1) || '飯'}</Text>
       </View>
     );
   }
@@ -170,42 +171,58 @@ export function notify(message: string) {
 
 /* ---------- Full recipe sheet ---------- */
 
-export function RecipeSheet({ recipe, onClose, index }: { recipe: Recipe | null; onClose: () => void; index?: number }) {
+export function RecipeSheet({ recipe, onClose, index, showLink = false }: { recipe: Recipe | null; onClose: () => void; index?: number; showLink?: boolean }) {
   const { wide } = useLayout();
   const insets = useSafeAreaInsets();
   if (!recipe) return null;
+  const ingredients = recipe.ingredients.filter((i) => i.name);
+  const steps = recipe.steps.filter((s) => s.title || s.body);
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.sheetBackdrop}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="關閉" />
         <View style={[styles.sheet, wide ? styles.sheetWide : { paddingBottom: insets.bottom + 16, marginTop: insets.top + 40 }]}>
-          <ScrollView contentContainerStyle={{ padding: 24 }}>
+          <ScrollView style={wide ? { flexGrow: 0 } : undefined} contentContainerStyle={{ padding: 24 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <Text style={sans(12, colors.accent, 'bold')}>完整食譜</Text>
               <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button">
                 <Text style={sans(14, colors.muted, 'bold')}>關閉 ✕</Text>
               </Pressable>
             </View>
-            <Photo recipe={recipe} tall style={{ width: '100%', aspectRatio: 368 / 214, borderRadius: 10 }} />
+            <Photo recipe={recipe} tall initialSize={56} style={{ width: '100%', aspectRatio: 368 / 214, borderRadius: 10 }} />
             {index !== undefined && <Text style={[sans(10, colors.muted), { marginTop: 22 }]}>RECIPE NO. {String(index + 1).padStart(2, '0')}</Text>}
             <Text style={[serif(28), { marginTop: 8 }]}>{recipe.name}</Text>
             {!!recipe.description && <Text style={[sans(14, colors.muted), { marginTop: 12, lineHeight: 21 }]}>{recipe.description}</Text>}
             <Rule style={{ marginVertical: 18 }} />
             <Stats recipe={recipe} />
             <Rule style={{ marginVertical: 18 }} />
-            <Text style={serif(21)}>01  準備食材</Text>
-            <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>以 {recipe.servings} 人份為準</Text>
-            {recipe.ingredients.filter((i) => i.name).map((i) => (
-              <View key={i.id} style={styles.ingRow}>
-                <Text style={sans(14)}>{i.name}</Text>
-                <Text style={sans(14, colors.muted)}>{i.amount}</Text>
-              </View>
-            ))}
-            <Text style={[serif(21), { marginTop: 26 }]}>02  開始料理</Text>
-            <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>按照你的節奏，一步一步來。</Text>
-            {recipe.steps.filter((s) => s.title || s.body).map((s, i) => (
-              <StepCard key={s.id} n={i + 1} title={s.title} body={s.body} />
-            ))}
+            {showLink && !!recipe.link && (
+              <PillButton label="打開完整做法  ↗" onPress={() => Linking.openURL(recipe.link)} style={{ marginBottom: 22 }} />
+            )}
+            {ingredients.length === 0 && steps.length === 0 && !(showLink && recipe.link) && (
+              <Text style={sans(13, colors.muted)}>做法還在廚師的腦袋裡，來吃就知道了。</Text>
+            )}
+            {ingredients.length > 0 && (
+              <>
+                <Text style={serif(21)}>01  準備食材</Text>
+                <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>{recipe.servings > 0 ? `以 ${recipe.servings} 人份為準` : '份量照你的習慣'}</Text>
+                {ingredients.map((i) => (
+                  <View key={i.id} style={styles.ingRow}>
+                    <Text style={sans(14)}>{i.name}</Text>
+                    <Text style={sans(14, colors.muted)}>{i.amount}</Text>
+                  </View>
+                ))}
+              </>
+            )}
+            {steps.length > 0 && (
+              <>
+                <Text style={[serif(21), { marginTop: ingredients.length ? 26 : 0 }]}>{ingredients.length ? '02' : '01'}  開始料理</Text>
+                <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>按照你的節奏，一步一步來。</Text>
+                {steps.map((s, i) => (
+                  <StepCard key={s.id} n={i + 1} title={s.title} body={s.body} />
+                ))}
+              </>
+            )}
           </ScrollView>
         </View>
       </View>
@@ -222,8 +239,8 @@ export function Stats({ recipe }: { recipe: Recipe }) {
   );
   return (
     <View style={{ flexDirection: 'row' }}>
-      {cell(`${recipe.minutes} 分鐘`, '料理時間')}
-      {cell(`${recipe.servings} 人份`, '剛剛好的份量')}
+      {cell(minutesLabel(recipe.minutes) || '—', '料理時間')}
+      {cell(servingsLabel(recipe.servings) || '—', '剛剛好的份量')}
       {cell(recipe.difficulty, '料理難度')}
     </View>
   );
@@ -258,7 +275,7 @@ const styles = StyleSheet.create({
   footer: { height: 63, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(38,61,50,0.35)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.white, borderTopLeftRadius: 18, borderTopRightRadius: 18, flex: 1 },
-  sheetWide: { alignSelf: 'center', width: 560, flex: 0, maxHeight: '88%', borderRadius: 18, marginBottom: 'auto', marginTop: 'auto' },
+  sheetWide: { alignSelf: 'center', width: 560, flexGrow: 0, flexShrink: 1, flexBasis: 'auto', maxHeight: '88%', borderRadius: 18, marginBottom: 'auto', marginTop: 'auto', overflow: 'hidden' },
   ingRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.rule },
   stepNum: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.sage, alignItems: 'center', justifyContent: 'center' },
   stepCard: { flexDirection: 'row', backgroundColor: colors.step, borderRadius: 10, padding: 14, marginBottom: 12 },

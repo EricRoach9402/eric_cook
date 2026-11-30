@@ -208,7 +208,7 @@ export function RecipeSheet({ recipe, onClose, index, showLink = false }: { reci
                 <Text style={[sans(12, colors.muted), { marginTop: 6, marginBottom: 12 }]}>{recipe.servings > 0 ? `以 ${recipe.servings} 人份為準` : '份量照你的習慣'}</Text>
                 {ingredients.map((i) => (
                   <View key={i.id} style={styles.ingRow}>
-                    <Text style={sans(14)}>{i.name}</Text>
+                    <Text style={i.name.startsWith('【') ? sans(13, colors.accent, 'bold') : sans(14)}>{i.name}</Text>
                     <Text style={sans(14, colors.muted)}>{i.amount}</Text>
                   </View>
                 ))}
@@ -259,8 +259,8 @@ function StepCard({ n, title, body }: { n: number; title: string; body: string }
     <View style={styles.stepCard}>
       <StepNumber n={n} />
       <View style={{ flex: 1, marginLeft: 12 }}>
-        <Text style={sans(14, colors.ink, 'bold')}>{title}</Text>
-        <Text style={[sans(12, colors.muted), { marginTop: 8, lineHeight: 18 }]}>{body}</Text>
+        {!!title && <Text style={[sans(14, colors.ink, 'bold'), { marginBottom: 8 }]}>{title}</Text>}
+        {!!body && <Text style={[sans(title ? 12 : 13, title ? colors.muted : colors.ink), { lineHeight: 19, marginTop: title ? 0 : 3 }]}>{body}</Text>}
       </View>
     </View>
   );

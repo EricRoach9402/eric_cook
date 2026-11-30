@@ -59,7 +59,23 @@ async function migrateSeeds(kv: KV) {
   if (version === 1) await Promise.all(OLD_SEED_IDS.map((id) => kv.delete(`recipe/${id}`)));
   const now = Date.now();
   for (const r of SEED_RECIPES) {
-    if (!(await kv.getJSON(`recipe/${r.id}`))) await kv.setJSON(`recipe/${r.id}`, { ...r, updatedAt: now });
+    const existing = await kv.getJSON<Stored>(`recipe/${r.id}`);
+    if (!existing) {
+      if (version < 2) await kv.setJSON(`recipe/${r.id}`, { ...r, updatedAt: now });
+      continue;
+    }
+    // v3 imported the Notion recipe details: fill them into dishes the chef hasn't written up yet.
+    const blank = !(existing.ingredients?.length || existing.steps?.length);
+    if (blank) {
+      await kv.setJSON(`recipe/${r.id}`, {
+        ...existing,
+        ingredients: r.ingredients,
+        steps: r.steps,
+        highlights: existing.highlights || r.highlights,
+        description: existing.description || r.description,
+        updatedAt: now,
+      });
+    }
   }
   await kv.setJSON('meta/seedVersion', SEED_VERSION);
 }

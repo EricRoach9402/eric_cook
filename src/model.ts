@@ -1,4 +1,5 @@
 /** Platform-free model, shared by the app and the Netlify function. */
+import { MENU_DETAILS, RawDetails } from './menuDetails';
 
 export type Category = '主食' | '蔬菜' | '肉類' | '海鮮' | '湯品' | '甜點';
 
@@ -106,27 +107,58 @@ const MENU: [Category, string, string][] = [
 ];
 
 /** Bump when the seed menu changes; the server replaces old seed dishes once. */
-export const SEED_VERSION = 2;
+export const SEED_VERSION = 3;
 /** Seed ids from version 1 (the Figma sample dishes). */
 export const OLD_SEED_IDS = ['pasta', 'chicken', 'salad', 'tiramisu'];
 
-export const SEED_RECIPES: Recipe[] = MENU.map(([category, name, page], i) => ({
-  id: `m${String(i + 1).padStart(2, '0')}`,
-  name,
-  tagline: '',
-  highlights: '',
-  tableNote: '',
-  description: '',
-  category,
-  minutes: 0,
-  servings: 0,
-  difficulty: '簡單',
-  photo: null,
-  link: notion(page),
-  ingredients: [],
-  steps: [],
-  updatedAt: 0,
-}));
+const GENERIC = new Set(['水', '油', '食用油', '鹽', '鹽巴', '糖', '砂糖', '細砂糖', '白胡椒', '黑胡椒', '竹籤', '清水']);
+
+/** Turns the imported Notion text into ingredients, steps and a short highlight line. */
+export function buildDetails(id: string, raw: RawDetails | undefined = MENU_DETAILS[id]) {
+  const ingredients: Ingredient[] = (raw?.ing ?? []).map((line, i) => {
+    const iid = `${id}-i${i}`;
+    if (line.startsWith('# ')) return { id: iid, name: `【${line.slice(2).trim()}】`, amount: '' };
+    const m = line.match(/^(\S+)\s+(.+)$/);
+    return { id: iid, name: (m ? m[1] : line).trim(), amount: (m ? m[2] : '').trim() };
+  });
+  const steps: Step[] = [];
+  let current: Step | null = null;
+  for (const line of raw?.steps ?? []) {
+    if (line.startsWith('## ')) {
+      current = { id: `${id}-s${steps.length}`, title: line.slice(3).trim(), body: '' };
+      steps.push(current);
+    } else if (current) {
+      current.body = current.body ? `${current.body}\n${line}` : line;
+    } else {
+      steps.push({ id: `${id}-s${steps.length}`, title: '', body: line });
+    }
+  }
+  const highlights = ingredients
+    .filter((x) => !x.name.startsWith('【'))
+    .map((x) => x.name.replace(/（.*?）|\(.*?\)/g, ''))
+    .filter((n) => n && !GENERIC.has(n))
+    .slice(0, 3)
+    .join('・');
+  return { ingredients, steps, highlights, description: raw?.note ?? '' };
+}
+
+export const SEED_RECIPES: Recipe[] = MENU.map(([category, name, page], i) => {
+  const id = `m${String(i + 1).padStart(2, '0')}`;
+  return {
+    id,
+    name,
+    tagline: '',
+    tableNote: '',
+    category,
+    minutes: 0,
+    servings: 0,
+    difficulty: '簡單',
+    photo: null,
+    link: notion(page),
+    updatedAt: 0,
+    ...buildDetails(id),
+  };
+});
 
 const ing = (name: string, amount: string): Ingredient => ({ id: uid('ing'), name, amount });
 const step = (title: string, body: string): Step => ({ id: uid('step'), title, body });

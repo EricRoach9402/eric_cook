@@ -162,6 +162,12 @@ export function confirm(title: string, message: string, okLabel: string): Promis
   );
 }
 
+export function notify(message: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.alert(message);
+  } else Alert.alert(message);
+}
+
 /* ---------- Full recipe sheet ---------- */
 
 export function RecipeSheet({ recipe, onClose, index }: { recipe: Recipe | null; onClose: () => void; index?: number }) {

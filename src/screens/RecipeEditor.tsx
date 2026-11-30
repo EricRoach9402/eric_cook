@@ -26,29 +26,39 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
   const [r, setR] = useState<Recipe>(initial);
   const [catOpen, setCatOpen] = useState(false);
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const set = <K extends keyof Recipe>(k: K, v: Recipe[K]) => setR((x) => ({ ...x, [k]: v }));
 
   const pickPhoto = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [3, 2], quality: 0.8 });
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [3, 2], quality: 0.6 });
     if (res.canceled || !res.assets?.[0]) return;
     set('photo', { uri: await persistImage(res.assets[0].uri) });
   };
 
-  const save = () => {
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
     if (!r.name.trim()) {
       setError('先幫這道料理取個名字吧。');
       return;
     }
-    saveRecipe({
+    setSaving(true);
+    setSaveError('');
+    try {
+      await saveRecipe({
       ...r,
       name: r.name.trim(),
       minutes: Math.max(1, r.minutes || 1),
       servings: Math.max(1, r.servings || 1),
       ingredients: r.ingredients.filter((i) => i.name.trim() || i.amount.trim()),
       steps: r.steps.filter((s) => s.title.trim() || s.body.trim()),
-    });
-    onDone();
+      });
+      onDone();
+    } catch (e: any) {
+      setSaveError(e?.message || '儲存失敗，請再試一次。');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const numField = (value: number, suffix: string, onChange: (n: number) => void, label: string) => (
@@ -237,10 +247,11 @@ export default function RecipeEditor({ initial, isNew, onDone }: { initial: Reci
             </View>
             <View style={[{ flexDirection: 'row', gap: 18 }, phone && { marginTop: 18 }]}>
               <PillButton label="取消" bg={colors.cancel} color={colors.ink} style={{ width: 92 }} onPress={onDone} textStyle={{ paddingLeft: 2 }} />
-              <PillButton label="儲存食譜  ✓" bg={colors.accent} style={{ width: 192 }} onPress={save} />
+              <PillButton label={saving ? '儲存中…' : '儲存食譜  ✓'} bg={colors.accent} style={{ width: 192 }} onPress={save} disabled={saving} />
             </View>
           </View>
 
+          {!!saveError && <Text style={[sans(13, colors.accent), { marginTop: 12 }]}>{saveError}</Text>}
           <View style={[{ marginTop: phone ? 28 : 46 }, wide && { flexDirection: 'row', alignItems: 'flex-start' }]}>
             {profile}
             {editor}

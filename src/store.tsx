@@ -1,108 +1,195 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { CartLine, Order, Recipe, SEED_RECIPES, uid } from './data';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { api, ApiError } from './api';
+import { CartLine, Order, Recipe, SEED_RECIPES } from './model';
 
-const KEY = 'haohao-chifan:v1';
+/**
+ * Recipes and orders live in the cloud (Netlify Blobs via /api); every device
+ * polls for changes. The cart and the chef password stay on this device.
+ */
+const CACHE_KEY = 'haohao-chifan:cache:v2';
+const PIN_KEY = 'haohao-chifan:chef-pin';
+const POLL_MS = 6000;
 
-type Persisted = { recipes: Recipe[]; cart: CartLine[]; orders: Order[] };
+type Sync = 'loading' | 'ok' | 'offline';
 
-type Store = Persisted & {
+type Store = {
   ready: boolean;
-  saveRecipe: (r: Recipe) => void;
-  deleteRecipe: (id: string) => void;
+  sync: Sync;
+  recipes: Recipe[];
+  orders: Order[];
+  cart: CartLine[];
+  /** True once the chef password has been verified by the server. */
+  chef: boolean;
+  refresh: () => Promise<void>;
+  // chef access
+  checkAuth: () => Promise<{ pinSet: boolean }>;
+  unlock: (pin: string) => Promise<boolean>;
+  setupPin: (pin: string) => Promise<void>;
+  lock: () => void;
+  // chef actions (throw ApiError on failure)
+  saveRecipe: (r: Recipe) => Promise<void>;
+  deleteRecipe: (id: string) => Promise<void>;
+  setOrderDone: (id: string, done: boolean) => Promise<void>;
+  // guest actions
   addToCart: (id: string) => void;
   decrementCart: (id: string) => void;
-  submitOrder: () => Order | null;
-  setOrderDone: (id: string, done: boolean) => void;
+  submitOrder: () => Promise<Order>;
 };
 
 const Ctx = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<Persisted>({
-    recipes: SEED_RECIPES,
-    cart: [
-      { recipeId: 'pasta', qty: 1 },
-      { recipeId: 'tiramisu', qty: 1 },
-    ],
-    orders: [],
-  });
   const [ready, setReady] = useState(false);
-  const loaded = useRef(false);
+  const [sync, setSync] = useState<Sync>('loading');
+  const [recipes, setRecipes] = useState<Recipe[]>(SEED_RECIPES);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [chef, setChef] = useState(false);
+  const pin = useRef<string | null>(null);
 
-  useEffect(() => {
-    AsyncStorage.getItem(KEY)
-      .then((raw) => {
-        if (raw) setState(JSON.parse(raw));
-      })
-      .catch(() => {})
-      .finally(() => {
-        loaded.current = true;
-        setReady(true);
-      });
+  const refresh = useCallback(async () => {
+    try {
+      const s = await api.state(pin.current);
+      if (pin.current && !s.chef) {
+        // Password changed or reset on the server.
+        pin.current = null;
+        AsyncStorage.removeItem(PIN_KEY).catch(() => {});
+      }
+      setChef(s.chef);
+      setRecipes(s.recipes);
+      setOrders(s.orders);
+      setSync('ok');
+      const visible = new Set(s.recipes.filter((r) => r.visible).map((r) => r.id));
+      setCart((c) => c.filter((l) => visible.has(l.recipeId)));
+    } catch {
+      setSync('offline');
+    }
   }, []);
 
+  // Load cache + saved password, then sync.
   useEffect(() => {
-    if (!loaded.current) return;
-    AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => {});
-  }, [state]);
+    (async () => {
+      try {
+        const [cache, savedPin] = await Promise.all([AsyncStorage.getItem(CACHE_KEY), AsyncStorage.getItem(PIN_KEY)]);
+        if (cache) {
+          const c = JSON.parse(cache);
+          if (Array.isArray(c.recipes)) setRecipes(c.recipes);
+          if (Array.isArray(c.cart)) setCart(c.cart);
+        }
+        pin.current = savedPin;
+      } catch {}
+      setReady(true);
+      await refresh();
+    })();
+  }, [refresh]);
 
-  const api = useMemo<Store>(
+  // Keep a local copy so the menu still shows offline.
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ recipes, cart })).catch(() => {});
+  }, [ready, recipes, cart]);
+
+  // Poll while the app is in the foreground.
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const start = () => {
+      if (!timer) timer = setInterval(refresh, POLL_MS);
+    };
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+    };
+    start();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') {
+        refresh();
+        start();
+      } else stop();
+    });
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, [refresh]);
+
+  const needPin = () => {
+    if (!pin.current) throw new ApiError(401, '需要掌廚密碼');
+    return pin.current;
+  };
+
+  const api_ = useMemo<Store>(
     () => ({
-      ...state,
       ready,
-      saveRecipe: (r) =>
-        setState((s) => {
-          const next = { ...r, updatedAt: Date.now() };
-          const exists = s.recipes.some((x) => x.id === r.id);
-          const recipes = exists ? s.recipes.map((x) => (x.id === r.id ? next : x)) : [...s.recipes, next];
-          // A dish taken off the menu can't stay in a guest's cart.
-          const cart = next.visible ? s.cart : s.cart.filter((c) => c.recipeId !== r.id);
-          return { ...s, recipes, cart };
-        }),
-      deleteRecipe: (id) =>
-        setState((s) => ({
-          ...s,
-          recipes: s.recipes.filter((r) => r.id !== id),
-          cart: s.cart.filter((c) => c.recipeId !== id),
-        })),
+      sync,
+      recipes,
+      orders,
+      cart,
+      chef,
+      refresh,
+      checkAuth: async () => api.auth(null),
+      unlock: async (p) => {
+        const r = await api.auth(p);
+        if (!r.ok) return false;
+        pin.current = p;
+        await AsyncStorage.setItem(PIN_KEY, p).catch(() => {});
+        setChef(true);
+        await refresh();
+        return true;
+      },
+      setupPin: async (p) => {
+        await api.setupPin(p);
+        pin.current = p;
+        await AsyncStorage.setItem(PIN_KEY, p).catch(() => {});
+        setChef(true);
+        await refresh();
+      },
+      lock: () => {
+        pin.current = null;
+        AsyncStorage.removeItem(PIN_KEY).catch(() => {});
+        setChef(false);
+        setOrders([]);
+        refresh();
+      },
+      saveRecipe: async (r) => {
+        const p = needPin();
+        let photo = r.photo;
+        if (photo && 'uri' in photo) {
+          const { key } = await api.uploadPhoto(p, photo.uri);
+          photo = { remote: key };
+        }
+        const saved = await api.saveRecipe(p, { ...r, photo });
+        setRecipes((list) => (list.some((x) => x.id === saved.id) ? list.map((x) => (x.id === saved.id ? saved : x)) : [...list, saved]));
+        if (!saved.visible) setCart((c) => c.filter((l) => l.recipeId !== saved.id));
+      },
+      deleteRecipe: async (id) => {
+        await api.deleteRecipe(needPin(), id);
+        setRecipes((list) => list.filter((r) => r.id !== id));
+        setCart((c) => c.filter((l) => l.recipeId !== id));
+      },
+      setOrderDone: async (id, done) => {
+        setOrders((os) => os.map((o) => (o.id === id ? { ...o, done } : o)));
+        try {
+          await api.setOrderDone(needPin(), id, done);
+        } catch (e) {
+          setOrders((os) => os.map((o) => (o.id === id ? { ...o, done: !done } : o)));
+          throw e;
+        }
+      },
       addToCart: (id) =>
-        setState((s) => {
-          const line = s.cart.find((c) => c.recipeId === id);
-          const cart = line
-            ? s.cart.map((c) => (c.recipeId === id ? { ...c, qty: c.qty + 1 } : c))
-            : [...s.cart, { recipeId: id, qty: 1 }];
-          return { ...s, cart };
-        }),
-      decrementCart: (id) =>
-        setState((s) => ({
-          ...s,
-          cart: s.cart
-            .map((c) => (c.recipeId === id ? { ...c, qty: c.qty - 1 } : c))
-            .filter((c) => c.qty > 0),
-        })),
-      submitOrder: () => {
-        if (state.cart.length === 0) return null;
-        const order: Order = {
-          id: uid('order'),
-          createdAt: Date.now(),
-          done: false,
-          lines: state.cart.map((c) => ({
-            recipeId: c.recipeId,
-            qty: c.qty,
-            name: state.recipes.find((r) => r.id === c.recipeId)?.name ?? '',
-          })),
-        };
-        setState((s) => ({ ...s, cart: [], orders: [order, ...s.orders] }));
+        setCart((c) => (c.some((l) => l.recipeId === id) ? c.map((l) => (l.recipeId === id ? { ...l, qty: l.qty + 1 } : l)) : [...c, { recipeId: id, qty: 1 }])),
+      decrementCart: (id) => setCart((c) => c.map((l) => (l.recipeId === id ? { ...l, qty: l.qty - 1 } : l)).filter((l) => l.qty > 0)),
+      submitOrder: async () => {
+        const order = await api.placeOrder(cart);
+        setCart([]);
         return order;
       },
-      setOrderDone: (id, done) =>
-        setState((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? { ...o, done } : o)) })),
     }),
-    [state, ready],
+    [ready, sync, recipes, orders, cart, chef, refresh],
   );
 
-  return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={api_}>{children}</Ctx.Provider>;
 }
 
 export function useStore() {

@@ -23,9 +23,18 @@ export default function GuestMenu() {
 
   const cols = width >= 700 ? 2 : 1;
 
-  const submit = () => {
-    const o = submitOrder();
-    if (o) setSent(o);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const submit = async () => {
+    setSending(true);
+    setSendError('');
+    try {
+      setSent(await submitOrder());
+    } catch (e: any) {
+      setSendError(e?.message || '送不出去，請再試一次。');
+    } finally {
+      setSending(false);
+    }
   };
 
   const ticket = (
@@ -78,15 +87,16 @@ export default function GuestMenu() {
             <Text style={[sans(12, colors.muted), { lineHeight: 18 }]}>不算金額，只算一起吃飯的時光。{'\n'}送出後，廚師就會收到你的心願菜單。</Text>
           </View>
           <PillButton
-            label="送出，等開飯！  →"
+            label={sending ? '送出中…' : '送出，等開飯！  →'}
             bg={colors.accent}
             height={54}
             align="center"
             textStyle={{ fontSize: 16 }}
             style={{ marginTop: 28 }}
-            disabled={count === 0}
+            disabled={count === 0 || sending}
             onPress={submit}
           />
+          {!!sendError && <Text style={[sans(12, colors.accent), { textAlign: 'center', marginTop: 12 }]}>{sendError}</Text>}
           <Text style={[sans(12, colors.muted), { textAlign: 'center', marginTop: 26 }]}>料理會依照當天食材，用心準備。</Text>
         </>
       )}

@@ -3,12 +3,12 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { firstLine, formatUpdated, Order, pad2, Recipe } from '../data';
 import { useStore } from '../store';
 import { colors, sans, serif } from '../theme';
-import { Chip, confirm, Footer, Photo, PillButton, RecipeSheet, Rule, Stats, useLayout } from '../ui';
+import { Chip, confirm, notify, Footer, Photo, PillButton, RecipeSheet, Rule, Stats, useLayout } from '../ui';
 
 type Tab = 'recipes' | 'orders';
 
 export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) => void; onCreate: () => void }) {
-  const { recipes, orders, deleteRecipe } = useStore();
+  const { recipes, orders, deleteRecipe, sync, lock } = useStore();
   const { wide, pad, phone } = useLayout();
   const [tab, setTab] = useState<Tab>('recipes');
   const [selectedId, setSelectedId] = useState<string | null>(recipes[0]?.id ?? null);
@@ -22,8 +22,12 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
   const remove = async (r: Recipe) => {
     const ok = await confirm('刪除這道食譜？', `「${r.name || '未命名料理'}」刪除後就找不回來了。`, '刪除');
     if (ok) {
-      deleteRecipe(r.id);
-      if (selectedId === r.id) setSelectedId(null);
+      try {
+        await deleteRecipe(r.id);
+        if (selectedId === r.id) setSelectedId(null);
+      } catch (e: any) {
+        notify(e?.message || '刪除失敗，請再試一次。');
+      }
     }
   };
 
@@ -49,6 +53,13 @@ export default function ChefKitchen({ onEdit, onCreate }: { onEdit: (r: Recipe) 
               <Text style={sans(11, colors.accent, 'bold')}>MY KITCHEN / 掌廚的人</Text>
               <Text style={[serif(phone ? 26 : 34), { marginTop: 14 }]}>把喜歡的味道，留下來。</Text>
               <Text style={[sans(14, colors.muted), { marginTop: 12 }]}>這是你的食譜小宇宙。慢慢收藏，也慢慢分享。</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, flexWrap: 'wrap' }}>
+                <View style={[styles.dot, { backgroundColor: sync === 'offline' ? colors.accent : sync === 'ok' ? '#5c8a5a' : colors.rule }]} />
+                <Text style={sans(12, colors.muted)}>{sync === 'offline' ? '離線中，連上網路後會自動同步' : sync === 'ok' ? '已連上雲端廚房 · 點餐會自動出現' : '連線中…'}</Text>
+                <Pressable onPress={lock} hitSlop={8} style={{ marginLeft: 14 }} accessibilityRole="button">
+                  <Text style={sans(12, colors.ink, 'bold')}>離開廚房</Text>
+                </Pressable>
+              </View>
             </View>
             <PillButton label="＋ 新增食譜" bg={colors.accent} style={[{ width: 174 }, phone && { marginTop: 18 }]} onPress={onCreate} />
           </View>
@@ -219,7 +230,7 @@ function Orders({ orders }: { orders: Order[] }) {
               color={o.done ? colors.ink : colors.white}
               align="center"
               style={{ marginTop: 8 }}
-              onPress={() => setOrderDone(o.id, !o.done)}
+              onPress={() => setOrderDone(o.id, !o.done).catch((e) => notify(e?.message || '更新失敗'))}
             />
           </View>
         ))}
@@ -245,5 +256,6 @@ const styles = StyleSheet.create({
   tip: { backgroundColor: colors.sage, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 16, marginTop: 28 },
   preview: { width: 416, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.rule, borderRadius: 16, padding: 23, paddingTop: 18 },
   previewPhoto: { width: '100%', aspectRatio: 368 / 214, borderRadius: 10, marginTop: 18 },
+  dot: { width: 7, height: 7, borderRadius: 4, marginRight: 8 },
   order: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.rule, borderRadius: 16, padding: 23 },
 });

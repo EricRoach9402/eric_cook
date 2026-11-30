@@ -15,7 +15,19 @@
 - 今日點餐：看到顧客送出的菜單，標記「上桌了」
 - 新增 / 編輯食譜：封面照片（從相簿選）、分類、時間、份量、今日上桌開關、食材與步驟增刪
 
-資料存在裝置本機（AsyncStorage），重開 app 仍會保留。
+## 雲端資料庫
+
+食譜和點餐存在雲端（**Netlify Functions + Netlify Blobs**，跟網站同一個 Netlify 專案，不需要另外註冊）：
+
+- 顧客在任何裝置送出的點餐，廚師端每 6 秒自動更新就會看到
+- 廚師改的食譜（含照片）所有人同步看到；草稿只有廚師看得到
+- 「掌廚的人」需要密碼：第一次進入時設定，之後每台裝置輸入一次就會記住
+- 購物車（我的餐桌）只存在各自的裝置
+
+API 在 `netlify/functions/`：`kitchen.ts` 是邏輯，`api.mts` 接上 Netlify Blobs。
+忘記掌廚密碼：到 Netlify → 專案 → **Blobs** → `kitchen` store，刪掉 `meta/pin`，再重新設定。
+
+原生 App 預設連到 `https://eric-cook.netlify.app`，可用環境變數 `EXPO_PUBLIC_API_URL` 改。
 
 版面會隨螢幕寬度切換：平板 / 桌面（≥ 1000pt）是 Figma 的雙欄版面，手機是單欄，並在底部顯示「我的餐桌」快捷列。
 

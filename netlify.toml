@@ -7,8 +7,3 @@
   NODE_VERSION = "22"
   EXPO_NO_TELEMETRY = "1"
 
-# Single-page app: send unknown paths back to index.html
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200

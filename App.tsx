@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { blankRecipe, Recipe } from './src/data';
+import ChefGate from './src/screens/ChefGate';
 import ChefKitchen from './src/screens/ChefKitchen';
 import GuestMenu from './src/screens/GuestMenu';
 import RecipeEditor from './src/screens/RecipeEditor';
@@ -14,7 +15,7 @@ import { Header, Role } from './src/ui';
 type Editing = { recipe: Recipe; isNew: boolean } | null;
 
 function Root() {
-  const { ready } = useStore();
+  const { ready, chef } = useStore();
   const [role, setRole] = useState<Role>('guest');
   const [editing, setEditing] = useState<Editing>(null);
 
@@ -37,6 +38,8 @@ function Root() {
       />
       {role === 'guest' ? (
         <GuestMenu />
+      ) : !chef ? (
+        <ChefGate />
       ) : editing ? (
         <RecipeEditor key={editing.recipe.id} initial={editing.recipe} isNew={editing.isNew} onDone={() => setEditing(null)} />
       ) : (
